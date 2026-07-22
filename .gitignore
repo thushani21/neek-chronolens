@@ -216,3 +216,28 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Model checkpoints 
+*.pt
+*.pth
+*.h5
+*.ckpt
+*.onnx
+
+# Node / React frontend
+node_modules/
+frontend/build/
+frontend/dist/
+.npm
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+
+# API keys / secrets 
+*.key
+secrets.json
