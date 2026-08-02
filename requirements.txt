@@ -1,0 +1,12 @@
+fastapi
+pydantic
+uvicorn
+python-multipart
+torch
+torchvision
+timm
+grad-cam
+anthropic
+python-dotenv
+pillow
+numpy
