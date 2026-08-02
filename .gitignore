@@ -240,4 +240,4 @@ Thumbs.db
 
 # API keys / secrets 
 *.key
-secrets.json
+secrets.json.env
