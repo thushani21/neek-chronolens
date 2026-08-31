@@ -217,12 +217,14 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Model checkpoints 
+# Model checkpoints
 *.pt
 *.pth
 *.h5
 *.ckpt
 *.onnx
+# ...except the one the app actually loads at runtime — it has to ship with the deploy.
+!model/checkpoints/best_model_v3.pt
 
 # Node / React frontend
 node_modules/

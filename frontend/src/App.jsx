@@ -468,7 +468,9 @@ function DarkroomThread({ data, onReset }) {
 /* Main app                                                            */
 /* ------------------------------------------------------------------ */
 
-const API_BASE = "http://127.0.0.1:8000"; // point this at your deployed backend later
+// In production, set VITE_API_BASE (in Vercel/Netlify env vars) to your deployed backend's
+// URL, e.g. https://your-space.hf.space. Falls back to localhost for local dev.
+const API_BASE = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000";
 
 export default function ChronoLensApp() {
   const [stage, setStage] = useState("idle"); // idle | analyzing | confident | uncertain
