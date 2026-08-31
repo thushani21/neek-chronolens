@@ -1,4 +1,6 @@
 # backend/main.py
+import hashlib
+
 from fastapi import FastAPI, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -21,6 +23,27 @@ app.add_middleware(
 
 CONFIDENCE_THRESHOLD = 0.5  # matches what we used in the agent's own reasoning
 
+# The frontend uploads the same photo to /predict and then again to /explain or
+# /clarify/start, which was re-running the (3x TTA) model from scratch each time.
+# Cache the last few results by image hash so we only pay for inference once per photo.
+_predict_cache: dict[str, dict] = {}
+_predict_cache_order: list[str] = []
+_PREDICT_CACHE_SIZE = 16
+
+
+def _cached_predict(image_bytes: bytes, image: Image.Image) -> dict:
+    key = hashlib.sha1(image_bytes).hexdigest()
+    if key in _predict_cache:
+        return _predict_cache[key]
+
+    probs = predict_decade(image)
+    _predict_cache[key] = probs
+    _predict_cache_order.append(key)
+    if len(_predict_cache_order) > _PREDICT_CACHE_SIZE:
+        oldest = _predict_cache_order.pop(0)
+        _predict_cache.pop(oldest, None)
+    return probs
+
 
 @app.post("/predict")
 async def predict(file: UploadFile):
@@ -31,7 +54,7 @@ async def predict(file: UploadFile):
     image_bytes = await file.read()
     image = Image.open(io.BytesIO(image_bytes))
 
-    probs = predict_decade(image)
+    probs = _cached_predict(image_bytes, image)
     predicted_decade = max(probs, key=probs.get)
     confidence = probs[predicted_decade]
 
@@ -56,7 +79,7 @@ async def explain(file: UploadFile):
     image_bytes = await file.read()
     image = Image.open(io.BytesIO(image_bytes))
 
-    probs = predict_decade(image)
+    probs = _cached_predict(image_bytes, image)
     predicted_decade = max(probs, key=probs.get)
     predicted_index = decade_labels.index(predicted_decade)
 
@@ -88,7 +111,7 @@ async def clarify_start(file: UploadFile):
     media_type = file.content_type or "image/jpeg"
 
     image = Image.open(io.BytesIO(image_bytes))
-    probs = predict_decade(image)
+    probs = _cached_predict(image_bytes, image)
 
     result = start_agent_session(image_base64, media_type, probs)
     return result

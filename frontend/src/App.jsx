@@ -9,6 +9,10 @@ import {
   RotateCcw,
   ScanEye,
   BookOpen,
+  Clock,
+  Layers,
+  ShieldCheck,
+  MessageCircleQuestion,
 } from "lucide-react";
 import {
   BarChart,
@@ -21,11 +25,56 @@ import {
 
 /* ------------------------------------------------------------------ */
 
+// The base classifier only ever predicts these five — shown on the confident-result page.
 const DECADES = ["1930s", "1940s", "1950s", "1960s", "1970s"];
+// The clarification agent can additionally reach for "1980s+" once it has evidence the
+// photo is more recent than the classifier's range — only relevant once you escalate.
+const EXTENDED_DECADES = [...DECADES, "1980s+"];
 
-function topDecadeOf(probs) {
-  return Object.entries(probs).sort((a, b) => b[1] - a[1])[0][0];
+function topDecadeOf(probs, decades = DECADES) {
+  // Only consider the decades actually being charted — if the backend ever returns a
+  // stray/extra key, it shouldn't silently become the "top" decade.
+  const known = decades.filter((d) => probs[d] != null);
+  const pool = known.length ? known : Object.keys(probs);
+  return pool.sort((a, b) => probs[b] - probs[a])[0];
 }
+
+// Home page context — the 3-step flow and the feature highlights below the upload dial.
+const HOW_IT_WORKS = [
+  {
+    icon: Upload,
+    title: "Upload",
+    text: "Drop in any undated photograph — a print, a scan, or a digital file.",
+  },
+  {
+    icon: ScanEye,
+    title: "Read the evidence",
+    text: "Clothing, vehicles, print grain and colour tone are weighed by the model.",
+  },
+  {
+    icon: Clock,
+    title: "Get dated",
+    text: "A decade estimate with confidence — or a few quick questions if it's unsure.",
+  },
+];
+
+const FEATURES = [
+  {
+    icon: Layers,
+    title: "Multi-signal analysis",
+    text: "Trained across five decades of visual style, not just a single cue.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Explainable, not a black box",
+    text: "Confident results ship with a GradCAM heatmap of what the model saw.",
+  },
+  {
+    icon: MessageCircleQuestion,
+    title: "Asks when it's unsure",
+    text: "Low-confidence photos start a short clarifying conversation, not a guess.",
+  },
+];
 
 /* ------------------------------------------------------------------ */
 /* Iris aperture — the signature element                              */
@@ -166,23 +215,24 @@ function LightMeterGauge({ value }) {
 /* Probability distribution bars                                      */
 /* ------------------------------------------------------------------ */
 
-function ProbabilityBars({ probs }) {
-  const top = topDecadeOf(probs);
-  const data = DECADES.map((d) => ({ decade: d, value: Math.round(probs[d] * 100) }));
+function ProbabilityBars({ probs, decades = DECADES }) {
+  const top = topDecadeOf(probs, decades);
+  const data = decades.map((d) => ({ decade: d, value: Math.round((probs[d] ?? 0) * 100) }));
+  const isExtended = decades.length > DECADES.length;
   return (
     <div className="prob-bars">
-      <ResponsiveContainer width="100%" height={168}>
+      <ResponsiveContainer width="100%" height={isExtended ? 196 : 168}>
         <BarChart data={data} layout="vertical" margin={{ top: 4, right: 18, left: 0, bottom: 4 }}>
           <XAxis type="number" hide domain={[0, 100]} />
           <YAxis
             type="category"
             dataKey="decade"
-            width={54}
+            width={isExtended ? 60 : 54}
             tickLine={false}
             axisLine={false}
             tick={{ fill: "var(--parchment-dim)", fontFamily: "var(--font-mono)", fontSize: 12 }}
           />
-          <Bar dataKey="value" radius={[3, 3, 3, 3]} barSize={14} isAnimationActive={true}>
+          <Bar dataKey="value" radius={[3, 3, 3, 3]} barSize={isExtended ? 13 : 14} isAnimationActive={true}>
             {data.map((entry) => (
               <Cell
                 key={entry.decade}
@@ -311,7 +361,9 @@ function DarkroomThread({ data, onReset }) {
     }
   }, [answer, busy, activeQuestion, data]);
 
-  const top = topDecadeOf(liveProbs);
+  // The clarification agent can reach for "1980s+" — show that bucket only here,
+  // not on the confident-result page where it's always meaningless (always 0).
+  const top = topDecadeOf(liveProbs, EXTENDED_DECADES);
 
   return (
     <motion.div
@@ -320,10 +372,24 @@ function DarkroomThread({ data, onReset }) {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
     >
+      {data.previewUrl && (
+        <div className="plate thread-plate">
+          <div className="plate-photo">
+            <img src={data.previewUrl} alt="Your uploaded photograph" className="plate-img" />
+          </div>
+        </div>
+      )}
+
       <div className="thread-left">
         <div className="thread-head">
-          <span className="thread-eyebrow">Low confidence — clarifying</span>
-          <h3>{data.imageLabel}</h3>
+          <div>
+            <span className="thread-eyebrow">Low confidence — clarifying</span>
+            <h3>{data.imageLabel}</h3>
+          </div>
+          <button className="ghost-btn thread-restart-btn" onClick={onReset}>
+            <RotateCcw size={13} strokeWidth={1.8} />
+            Start new photo
+          </button>
         </div>
 
         <div className="thread-log">
@@ -367,7 +433,7 @@ function DarkroomThread({ data, onReset }) {
           {threadError && <div className="upload-error">{threadError}</div>}
         </div>
 
-        {!done ? (
+        {!done && (
           <div className="thread-input-row">
             <input
               value={answer}
@@ -387,17 +453,12 @@ function DarkroomThread({ data, onReset }) {
               <Send size={15} strokeWidth={1.8} />
             </button>
           </div>
-        ) : (
-          <button className="ghost-btn" onClick={onReset}>
-            <RotateCcw size={13} strokeWidth={1.8} />
-            Analyse another photograph
-          </button>
         )}
       </div>
 
       <div className="thread-right">
         <LightMeterGauge value={liveProbs[top]} />
-        <ProbabilityBars probs={liveProbs} />
+        <ProbabilityBars probs={liveProbs} decades={EXTENDED_DECADES} />
       </div>
     </motion.div>
   );
@@ -558,7 +619,7 @@ export default function ChronoLensApp() {
         }
         .cl-root * { box-sizing: border-box; }
 
-        .cl-shell { max-width: 980px; margin: 0 auto; }
+        .cl-shell { max-width: min(1360px, 94vw); margin: 0 auto; }
 
         .cl-header {
           display: flex;
@@ -588,9 +649,34 @@ export default function ChronoLensApp() {
           color: var(--parchment-dim);
         }
 
-        .hero {
-          text-align: center;
-          margin-bottom: 40px;
+        .idle-section { position: relative; }
+        .hero-glow {
+          position: absolute;
+          top: -100px; left: 50%;
+          transform: translateX(-50%);
+          width: 680px; height: 440px;
+          max-width: 140vw;
+          background: radial-gradient(circle, rgba(212,175,55,0.16), transparent 65%);
+          filter: blur(6px);
+          pointer-events: none;
+          z-index: 0;
+        }
+
+        .hero { position: relative; z-index: 1; text-align: center; margin-bottom: 40px; }
+        .hero-badge {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 6px 12px;
+          margin-bottom: 16px;
+          border: 1px solid rgba(212,175,55,0.35);
+          border-radius: 999px;
+          background: rgba(212,175,55,0.07);
+          color: var(--gold-bright);
+          font-family: var(--font-mono);
+          font-size: 10.5px;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
         }
         .hero h1 {
           font-family: var(--font-display);
@@ -604,13 +690,15 @@ export default function ChronoLensApp() {
         .hero p {
           font-size: 14.5px;
           color: var(--parchment-dim);
-          max-width: 480px;
+          max-width: 500px;
           margin: 0 auto;
           line-height: 1.6;
         }
 
         /* --- iris --- */
         .iris-stage {
+          position: relative;
+          z-index: 1;
           display: flex;
           flex-direction: column;
           align-items: center;
@@ -622,6 +710,11 @@ export default function ChronoLensApp() {
           cursor: pointer;
           position: relative;
           filter: drop-shadow(0 0 40px rgba(212,175,55,0.08));
+          transition: transform 0.3s cubic-bezier(.16,1,.3,1), filter 0.3s ease;
+        }
+        .iris-wrap:hover {
+          transform: translateY(-2px) scale(1.015);
+          filter: drop-shadow(0 0 52px rgba(212,175,55,0.16));
         }
         .iris-svg { width: 100%; height: 100%; overflow: visible; }
         .iris-ring { fill: none; stroke: var(--teal-line); stroke-width: 1.5; }
@@ -661,6 +754,118 @@ export default function ChronoLensApp() {
           letter-spacing: 0.08em;
           color: var(--gold-bright);
           text-transform: uppercase;
+        }
+
+        /* --- home: how it works --- */
+        .how-it-works {
+          position: relative;
+          z-index: 1;
+          display: flex;
+          align-items: stretch;
+          justify-content: center;
+          gap: 10px;
+          max-width: 820px;
+          margin: 56px auto 0;
+        }
+        .step-card {
+          position: relative;
+          flex: 1;
+          min-width: 0;
+          background: var(--panel);
+          border: 1px solid var(--teal-line);
+          border-radius: 8px;
+          padding: 18px 16px 16px;
+          text-align: left;
+          transition: border-color 0.2s ease, transform 0.2s ease;
+        }
+        .step-card:hover { border-color: rgba(212,175,55,0.4); transform: translateY(-2px); }
+        .step-icon {
+          width: 30px; height: 30px;
+          display: flex; align-items: center; justify-content: center;
+          border-radius: 8px;
+          background: rgba(212,175,55,0.1);
+          border: 1px solid rgba(212,175,55,0.3);
+          color: var(--gold-bright);
+          margin-bottom: 12px;
+        }
+        .step-num {
+          position: absolute;
+          top: 16px; right: 16px;
+          font-family: var(--font-mono);
+          font-size: 11px;
+          color: rgba(185,201,196,0.35);
+        }
+        .step-card h4 {
+          font-family: var(--font-ui);
+          font-size: 13.5px;
+          font-weight: 600;
+          margin: 0 0 5px;
+          color: var(--parchment);
+        }
+        .step-card p {
+          font-size: 12px;
+          line-height: 1.55;
+          margin: 0;
+          color: var(--parchment-dim);
+        }
+        .step-arrow {
+          align-self: center;
+          flex-shrink: 0;
+          color: rgba(185,201,196,0.35);
+          margin-top: 30px;
+        }
+
+        /* --- home: feature highlights --- */
+        .feature-row {
+          position: relative;
+          z-index: 1;
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 14px;
+          max-width: 920px;
+          margin: 20px auto 0;
+        }
+        .feature-card {
+          background: linear-gradient(160deg, rgba(18,63,62,0.55), rgba(14,52,51,0.55));
+          border: 1px solid var(--teal-line);
+          border-radius: 8px;
+          padding: 18px 17px;
+          text-align: left;
+          transition: border-color 0.2s ease, transform 0.2s ease, background 0.2s ease;
+        }
+        .feature-card:hover {
+          border-color: rgba(212,175,55,0.4);
+          transform: translateY(-2px);
+          background: linear-gradient(160deg, rgba(18,63,62,0.85), rgba(14,52,51,0.85));
+        }
+        .feature-icon {
+          width: 32px; height: 32px;
+          display: flex; align-items: center; justify-content: center;
+          border-radius: 50%;
+          background: rgba(212,175,55,0.1);
+          border: 1px solid rgba(212,175,55,0.3);
+          color: var(--gold-bright);
+          margin-bottom: 12px;
+        }
+        .feature-card h4 {
+          font-family: var(--font-ui);
+          font-size: 13.5px;
+          font-weight: 600;
+          margin: 0 0 5px;
+          color: var(--parchment);
+        }
+        .feature-card p {
+          font-size: 12px;
+          line-height: 1.55;
+          margin: 0;
+          color: var(--parchment-dim);
+        }
+
+        @media (max-width: 720px) {
+          .how-it-works { flex-direction: column; }
+          .step-arrow { display: none; }
+          .step-num { display: none; }
+          .feature-row { grid-template-columns: 1fr; }
         }
 
         /* --- results: confident path --- */
@@ -797,7 +1002,7 @@ export default function ChronoLensApp() {
         .gold-btn:disabled { opacity: 0.6; cursor: default; transform: none; }
 
         /* --- gauge --- */
-        .gauge-wrap { position: relative; width: 168px; }
+        .gauge-wrap { position: relative; width: min(200px, 100%); }
         .gauge-svg { width: 100%; }
         .gauge-track { fill: none; stroke: rgba(239,230,207,0.12); stroke-width: 8; stroke-linecap: round; }
         .gauge-fill { fill: none; stroke: var(--gold); stroke-width: 8; stroke-linecap: round;
@@ -823,9 +1028,14 @@ export default function ChronoLensApp() {
         /* --- darkroom thread (uncertain path) --- */
         .thread-wrap {
           display: grid;
-          grid-template-columns: 1.4fr 1fr;
+          grid-template-columns: 0.85fr 1.3fr 1fr;
           gap: 20px;
+          align-items: start;
         }
+        .thread-plate {
+          padding: 10px;
+        }
+        .thread-plate .plate-photo { height: auto; aspect-ratio: 4 / 5; }
         .thread-left {
           background: var(--panel);
           border: 1px solid var(--teal-line);
@@ -833,7 +1043,14 @@ export default function ChronoLensApp() {
           padding: 20px;
           display: flex; flex-direction: column;
         }
-        .thread-head { margin-bottom: 14px; }
+        .thread-head {
+          margin-bottom: 14px;
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          gap: 12px;
+        }
+        .thread-restart-btn { flex-shrink: 0; white-space: nowrap; }
         .thread-eyebrow {
           font-family: var(--font-mono);
           font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase;
@@ -916,9 +1133,11 @@ export default function ChronoLensApp() {
           height: fit-content;
         }
 
+        @media (max-width: 900px) {
+          .thread-wrap { grid-template-columns: 1fr; }
+        }
         @media (max-width: 760px) {
           .result-grid { grid-template-columns: 1fr; }
-          .thread-wrap { grid-template-columns: 1fr; }
         }
       `}</style>
 
@@ -931,18 +1150,41 @@ export default function ChronoLensApp() {
         </header>
 
         {stage === "idle" && (
-          <>
-            <div className="hero">
+          <div className="idle-section">
+            <motion.div
+              className="hero-glow"
+              aria-hidden="true"
+              animate={{ opacity: [0.55, 1, 0.55], scale: [1, 1.06, 1] }}
+              transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
+            />
+
+            <motion.div
+              className="hero"
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <div className="hero-badge">
+                <Sparkles size={12} strokeWidth={1.8} />
+                <span>AI-powered photograph dating</span>
+              </div>
               <h1>
                 Every photograph <em>remembers</em> its decade.
               </h1>
               <p>
                 Upload an undated photograph. ChronoLens reads the visual evidence —
                 clothing, vehicles, print grain, colour tone — and dates it, showing
-                its reasoning as it goes.
+                its reasoning as it goes. When the evidence is ambiguous, an AI agent
+                asks a few targeted questions instead of guessing.
               </p>
-            </div>
-            <div className="iris-stage">
+            </motion.div>
+
+            <motion.div
+              className="iris-stage"
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.6, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
+            >
               <IrisAperture
                 stage={stage}
                 onFile={handleFile}
@@ -953,8 +1195,63 @@ export default function ChronoLensApp() {
                 onDrop={onDrop}
               />
               {error && <div className="upload-error">{error}</div>}
-            </div>
-          </>
+            </motion.div>
+
+            <motion.div
+              className="how-it-works"
+              initial="hidden"
+              whileInView="show"
+              viewport={{ once: true, margin: "-40px" }}
+              variants={{ show: { transition: { staggerChildren: 0.1 } } }}
+            >
+              {HOW_IT_WORKS.map((step, i) => (
+                <React.Fragment key={step.title}>
+                  <motion.div
+                    className="step-card"
+                    variants={{
+                      hidden: { opacity: 0, y: 12 },
+                      show: { opacity: 1, y: 0, transition: { duration: 0.45, ease: [0.16, 1, 0.3, 1] } },
+                    }}
+                  >
+                    <div className="step-icon">
+                      <step.icon size={16} strokeWidth={1.6} />
+                    </div>
+                    <div className="step-num">0{i + 1}</div>
+                    <h4>{step.title}</h4>
+                    <p>{step.text}</p>
+                  </motion.div>
+                  {i < HOW_IT_WORKS.length - 1 && (
+                    <ChevronRight size={16} strokeWidth={1.6} className="step-arrow" aria-hidden="true" />
+                  )}
+                </React.Fragment>
+              ))}
+            </motion.div>
+
+            <motion.div
+              className="feature-row"
+              initial="hidden"
+              whileInView="show"
+              viewport={{ once: true, margin: "-40px" }}
+              variants={{ show: { transition: { staggerChildren: 0.1 } } }}
+            >
+              {FEATURES.map((f) => (
+                <motion.div
+                  key={f.title}
+                  className="feature-card"
+                  variants={{
+                    hidden: { opacity: 0, y: 12 },
+                    show: { opacity: 1, y: 0, transition: { duration: 0.45, ease: [0.16, 1, 0.3, 1] } },
+                  }}
+                >
+                  <div className="feature-icon">
+                    <f.icon size={17} strokeWidth={1.6} />
+                  </div>
+                  <h4>{f.title}</h4>
+                  <p>{f.text}</p>
+                </motion.div>
+              ))}
+            </motion.div>
+          </div>
         )}
 
         {stage === "analyzing" && (
@@ -989,6 +1286,7 @@ export default function ChronoLensApp() {
                 sessionId: liveResult.sessionId,
                 firstQuestion: liveResult.firstQuestion,
                 apiBase: API_BASE,
+                previewUrl,
               }}
               onReset={reset}
             />

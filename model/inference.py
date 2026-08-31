@@ -5,7 +5,13 @@ from torchvision import transforms
 import torch.nn.functional as F
 import os
 
-device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+if torch.cuda.is_available():
+    device = torch.device('cuda')
+elif getattr(torch.backends, 'mps', None) is not None and torch.backends.mps.is_available():
+    # Apple Silicon GPU — much faster than CPU for the TTA forward passes below
+    device = torch.device('mps')
+else:
+    device = torch.device('cpu')
 decade_labels = ['1930s', '1940s', '1950s', '1960s', '1970s']
 
 CHECKPOINT_PATH = os.path.join(os.path.dirname(__file__), 'checkpoints', 'best_model_v3.pt')
